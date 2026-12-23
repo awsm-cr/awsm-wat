@@ -527,7 +527,6 @@ module Awsm::Text
     end
 
     # Parse instruction
-    @[Logit::Log]
     private def parse_instruction : AST::Instruction
       if current_is_lparen?
         # Folded/nested instruction
