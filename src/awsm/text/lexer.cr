@@ -124,6 +124,9 @@ module Awsm::Text
   # - `\u{...}` - Unicode codepoint (e.g., `\u{1F4A9}`)
   class Lexer
     getter source : String
+    @bytes : Bytes
+    @ascii : Bool
+    @len : Int32
     @pos : Int32
     @line : Int32
     @column : Int32
@@ -136,15 +139,18 @@ module Awsm::Text
     # lexer = Lexer.new(source)
     # ```
     def initialize(@source : String)
+      @bytes = @source.to_slice
+      @ascii = @source.ascii_only?
+      @len = @ascii ? @bytes.size : @source.size
       @pos = 0
       @line = 1
       @column = 1
-      @current_char = @source.size > 0 ? @source[0] : nil
+      @current_char = @len > 0 ? (@ascii ? @bytes.unsafe_fetch(0).unsafe_chr : @source[0]) : nil
     end
 
     # Get remaining source from current position to end
     def remaining_source : String
-      if @pos < @source.size
+      if @pos < @len
         @source[@pos..]
       else
         ""
@@ -152,11 +158,13 @@ module Awsm::Text
     end
 
     # Get current location
+    @[AlwaysInline]
     private def current_location : Location
       Location.new(@line, @column, @pos)
     end
 
-    # Advance to next character
+    # Advance to next character (O(1) byte load for ASCII)
+    @[AlwaysInline]
     private def advance : Nil
       if @current_char == '\n'
         @line += 1
@@ -166,13 +174,22 @@ module Awsm::Text
       end
 
       @pos += 1
-      @current_char = @pos < @source.size ? @source[@pos] : nil
+      @current_char = if @pos < @len
+                        @ascii ? @bytes.unsafe_fetch(@pos).unsafe_chr : @source[@pos]
+                      else
+                        nil
+                      end
     end
 
-    # Peek at next character without advancing
+    # Peek at next character without advancing (O(1) byte load for ASCII)
+    @[AlwaysInline]
     private def peek(offset : Int32 = 1) : Char?
       peek_pos = @pos + offset
-      peek_pos < @source.size ? @source[peek_pos] : nil
+      if peek_pos < @len
+        @ascii ? @bytes.unsafe_fetch(peek_pos).unsafe_chr : @source[peek_pos]
+      else
+        nil
+      end
     end
 
     # Skip whitespace
