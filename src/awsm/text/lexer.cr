@@ -628,7 +628,7 @@ module Awsm::Text
     # tokens.size # => 4  # LParen, Keyword, RParen, EOF
     # ```
     def tokenize : Array(Token)
-      tokens = [] of Token
+      tokens = Array(Token).new(Math.max(@len // 4, 16))
       loop do
         token = next_token
         tokens << token
