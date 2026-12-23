@@ -1,7 +1,6 @@
 require "logit"
 require "awsm-ast"
 
-
 require "./lexer"
 
 module Awsm::Text

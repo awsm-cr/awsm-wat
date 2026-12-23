@@ -1,6 +1,5 @@
 require "awsm-ast"
 
-
 module Awsm::Text
   # Printer for converting Abstract Syntax Tree (AST) back to WebAssembly Text (WAT) format.
   #
