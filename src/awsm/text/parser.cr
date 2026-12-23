@@ -3,6 +3,11 @@ require "awsm-ast"
 
 require "./lexer"
 
+# Tools for lexing, parsing, and printing WebAssembly Text (WAT) format.
+#
+# ```
+# mod = Awsm::Text::Parser.parse("(module (func))")
+# ```
 module Awsm::Text
   # Parser for converting WebAssembly Text (WAT) format to Abstract Syntax Tree (AST).
   #
@@ -31,8 +36,8 @@ module Awsm::Text
   # mod = Awsm::Text::Parser.parse(source)
   #
   # # Or use lexer + parser
-  # lexer = Lexer.new(source)
-  # parser = Parser.new(lexer)
+  # lexer = Awsm::Text::Lexer.new(source)
+  # parser = Awsm::Text::Parser.new(lexer)
   # mod = parser.parse
   # ```
   #
@@ -49,7 +54,7 @@ module Awsm::Text
   #
   # Instructions can be in either folded (nested) or flat format:
   #
-  # ```
+  # ```wat
   # ;; Folded format
   # (i32.add (local.get $a) (local.get $b))
   #
@@ -74,14 +79,17 @@ module Awsm::Text
     @local_names : Hash(String, UInt32)
     @label_names : Array(Hash(String, UInt32))
 
-    # Creates a new parser with the given lexer.
+    # Creates a new parser backed by the given `lexer`.
     #
     # The parser maintains name resolution tables for converting symbolic names
     # to numeric indices during parsing.
     #
+    # - `lexer`: The `Lexer` supplying tokens from WAT source text.
+    # - `filename`: Optional source filename attached to the parsed `AST::Module`.
+    #
     # ```
-    # lexer = Lexer.new("(module)")
-    # parser = Parser.new(lexer)
+    # lexer = Awsm::Text::Lexer.new("(module)")
+    # parser = Awsm::Text::Parser.new(lexer, "example.wat")
     # ```
     def initialize(@lexer : Lexer, @filename : String? = nil)
       @current_token = @lexer.next_token
@@ -94,20 +102,20 @@ module Awsm::Text
       @label_names = [] of Hash(String, UInt32)
     end
 
-    # Parses the WAT source into a WebAssembly module AST.
+    # Parses the WAT token stream into a WebAssembly `AST::Module`.
     #
     # This is the main entry point for parsing. It expects a complete module
-    # definition in the form `(module ...)` and returns the parsed AST.
+    # definition in the form `(module ...)` and returns the resulting `AST::Module`.
+    #
+    # Raises an exception if the source is not a valid WAT module.
     #
     # ## Example
     #
     # ```
-    # lexer = Lexer.new("(module (func $f))")
-    # parser = Parser.new(lexer)
+    # lexer = Awsm::Text::Lexer.new("(module (func $f))")
+    # parser = Awsm::Text::Parser.new(lexer)
     # mod = parser.parse
     # ```
-    #
-    # Raises an exception if the source is not a valid WAT module.
     @[Logit::Log]
     def parse : AST::Module
       expect_lparen
@@ -1313,19 +1321,22 @@ module Awsm::Text
       value
     end
 
-    # Convenience method for parsing WAT source directly from a string.
+    # Convenience method for parsing WAT `source` directly from a `String`.
     #
-    # This is a shorthand for creating a lexer and parser and parsing the source.
+    # Creates a `Lexer` and `Parser` internally and returns the parsed `AST::Module`.
+    #
+    # - `source`: The WAT source text to parse.
+    # - `filename`: Optional source filename attached to the parsed `AST::Module`.
+    #
+    # Raises an exception if the source is not valid WAT.
     #
     # ## Example
     #
     # ```
     # source = "(module (func $add (param i32 i32) (result i32) i32.add))"
-    # mod = Parser.parse(source)
+    # mod = Awsm::Text::Parser.parse(source)
     # mod.functions.size # => 1
     # ```
-    #
-    # Raises an exception if the source is not valid WAT.
     def self.parse(source : String, filename : String? = nil) : AST::Module
       lexer = Lexer.new(source)
       parser = new(lexer, filename)
@@ -1335,9 +1346,15 @@ module Awsm::Text
 
   # Exception raised when parsing fails.
   #
-  # This exception is raised when the parser encounters invalid WAT syntax,
+  # This exception represents errors encountered while parsing WAT syntax,
   # such as unexpected tokens, unknown instructions, or unresolved names.
   # Error messages include the location in the source where the error occurred.
+  #
+  # ## Example
+  #
+  # ```
+  # raise Awsm::Text::ParserError.new("Unexpected token at line 1, column 1")
+  # ```
   class ParserError < Exception
   end
 end

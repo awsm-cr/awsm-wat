@@ -1,21 +1,42 @@
+# Tools for lexing, parsing, and printing WebAssembly Text (WAT) format.
+#
+# ```
+# lexer = Awsm::Text::Lexer.new("(module)")
+# tokens = lexer.tokenize
+# ```
 module Awsm::Text
   # Represents a location in the source file for error reporting and debugging.
   #
   # This structure tracks the line number, column number, and byte offset
   # of a token in the original source text. Used to provide meaningful
   # error messages when parsing fails.
+  #
+  # ## Example
+  #
+  # ```
+  # loc = Awsm::Text::Location.new(10, 5, 123)
+  # loc.to_s # => "line 10, column 5"
+  # ```
   struct Location
     getter line : Int32
     getter column : Int32
     getter offset : Int32
 
+    # Creates a new source `Location`.
+    #
+    # - `line`: 1-based line number in the source text.
+    # - `column`: 1-based column number within the line.
+    # - `offset`: 0-based character/byte offset from the start of the source.
     def initialize(@line, @column, @offset)
     end
 
-    # Returns a human-readable string representation of this location.
+    # Writes a human-readable representation of this location (e.g., `"line 10, column 5"`)
+    # to the given `io` and returns `nil`.
+    #
+    # - `io`: Target `IO` stream to write the formatted location to.
     #
     # ```
-    # loc = Location.new(10, 5, 123)
+    # loc = Awsm::Text::Location.new(10, 5, 123)
     # loc.to_s # => "line 10, column 5"
     # ```
     def to_s(io : IO)
@@ -27,6 +48,13 @@ module Awsm::Text
   #
   # The WebAssembly text format uses a variety of token types to represent
   # different syntactic elements. This enum categorizes all possible token types.
+  #
+  # ## Example
+  #
+  # ```
+  # token = Awsm::Text::Lexer.new("(module)").next_token
+  # token.type == Awsm::Text::TokenType::LParen # => true
+  # ```
   enum TokenType
     LParen     # Left parenthesis `(`
     RParen     # Right parenthesis `)`
@@ -47,8 +75,8 @@ module Awsm::Text
   # ## Example
   #
   # ```
-  # loc = Location.new(1, 1, 0)
-  # token = Token.new(TokenType::Keyword, "module", loc)
+  # loc = Awsm::Text::Location.new(1, 1, 0)
+  # token = Awsm::Text::Token.new(Awsm::Text::TokenType::Keyword, "module", loc)
   # token.to_s # => "Keyword(\"module\")"
   # ```
   struct Token
@@ -56,12 +84,22 @@ module Awsm::Text
     getter value : String
     getter location : Location
 
+    # Creates a new `Token` with the specified `type`, lexeme `value`, and source `location`.
+    #
+    # - `type`: The `TokenType` categorizing this token.
+    # - `value`: The raw or unescaped text content of the token.
+    # - `location`: The `Location` in the source where the token starts.
     def initialize(@type, @value, @location)
     end
 
-    # Returns a human-readable string representation of this token.
+    # Writes a human-readable representation of this token (e.g., `Keyword("module")`)
+    # to the given `io` and returns `nil`.
+    #
+    # - `io`: Target `IO` stream to write the formatted token to.
     #
     # ```
+    # loc = Awsm::Text::Location.new(1, 1, 0)
+    # token = Awsm::Text::Token.new(Awsm::Text::TokenType::Keyword, "module", loc)
     # token.to_s # => "Keyword(\"module\")"
     # ```
     def to_s(io : IO)
@@ -86,7 +124,7 @@ module Awsm::Text
   #
   # ```
   # source = "(module (func $add (param i32 i32) (result i32) i32.add))"
-  # lexer = Lexer.new(source)
+  # lexer = Awsm::Text::Lexer.new(source)
   #
   # # Get tokens one at a time
   # token = lexer.next_token
@@ -132,11 +170,13 @@ module Awsm::Text
     @column : Int32
     @current_char : Char?
 
-    # Creates a new lexer for the given source string.
+    # Creates a new lexer positioned at the start of the given WAT `source` string.
+    #
+    # - `source`: The WAT source text to tokenize.
     #
     # ```
     # source = "(module)"
-    # lexer = Lexer.new(source)
+    # lexer = Awsm::Text::Lexer.new(source)
     # ```
     def initialize(@source : String)
       @bytes = @source.to_slice
@@ -148,7 +188,8 @@ module Awsm::Text
       @current_char = @len > 0 ? (@ascii ? @bytes.unsafe_fetch(0).unsafe_chr : @source[0]) : nil
     end
 
-    # Get remaining source from current position to end
+    # Returns the unconsumed portion of the source string from the current
+    # lexer position through the end, or an empty `String` if at EOF.
     def remaining_source : String
       if @pos < @len
         @source[@pos..]
@@ -478,17 +519,17 @@ module Awsm::Text
       raise "Unexpected EOF in string at #{loc}"
     end
 
-    # Returns the next token from the source.
+    # Returns the next `Token` from the source.
     #
     # This method advances the lexer position and returns the next token found
     # in the source. Whitespace and comments are automatically skipped.
     #
-    # Returns an EOF token when the end of the source is reached.
+    # Returns a `Token` with `TokenType::EOF` when the end of the source is reached.
     #
     # ## Example
     #
     # ```
-    # lexer = Lexer.new("(module)")
+    # lexer = Awsm::Text::Lexer.new("(module)")
     # lexer.next_token # => LParen("(")
     # lexer.next_token # => Keyword("module")
     # lexer.next_token # => RParen(")")
@@ -615,7 +656,7 @@ module Awsm::Text
       raise "Unexpected character '#{c}' at #{loc}"
     end
 
-    # Peeks at the next token without consuming it.
+    # Peeks at and returns the next `Token` without consuming it.
     #
     # This method returns the next token that would be returned by `next_token`,
     # but does not advance the lexer position. The lexer state is saved and
@@ -624,9 +665,9 @@ module Awsm::Text
     # ## Example
     #
     # ```
-    # lexer = Lexer.new("(module)")
+    # lexer = Awsm::Text::Lexer.new("(module)")
     # lexer.peek_token # => LParen("(")
-    # lexer.next_token # => LParen("(")  # Same token
+    # lexer.next_token # => LParen("(") # Same token
     # lexer.next_token # => Keyword("module")
     # ```
     def peek_token : Token
@@ -648,17 +689,17 @@ module Awsm::Text
       token
     end
 
-    # Tokenizes the entire source into an array of tokens.
+    # Tokenizes the entire source into an `Array(Token)`.
     #
-    # Repeatedly calls `next_token` until EOF is reached and returns all tokens
-    # including the final EOF token.
+    # Repeatedly calls `next_token` until EOF is reached and returns all tokens,
+    # including the trailing `TokenType::EOF` token.
     #
     # ## Example
     #
     # ```
-    # lexer = Lexer.new("(module)")
+    # lexer = Awsm::Text::Lexer.new("(module)")
     # tokens = lexer.tokenize
-    # tokens.size # => 4  # LParen, Keyword, RParen, EOF
+    # tokens.size # => 4 # LParen, Keyword, RParen, EOF
     # ```
     def tokenize : Array(Token)
       tokens = Array(Token).new(Math.max(@len // 4, 16))
@@ -673,9 +714,15 @@ module Awsm::Text
 
   # Exception raised when lexical analysis fails.
   #
-  # This exception is raised when the lexer encounters invalid syntax,
+  # This exception represents errors encountered during tokenization,
   # such as unterminated strings, invalid escape sequences, or unexpected
   # characters.
+  #
+  # ## Example
+  #
+  # ```
+  # raise Awsm::Text::LexerError.new("Unexpected character at line 1, column 1")
+  # ```
   class LexerError < Exception
   end
 end
