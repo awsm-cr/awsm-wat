@@ -263,12 +263,45 @@ module Awsm::Text
       end
     end
 
+    private IDENT_BYTES = begin
+      tbl = StaticArray(Bool, 256).new(false)
+      (0x30..0x39).each { |b| tbl[b] = true } # 0-9
+      (0x41..0x5A).each { |b| tbl[b] = true } # A-Z
+      (0x61..0x7A).each { |b| tbl[b] = true } # a-z
+      tbl['_'.ord] = true
+      tbl['.'.ord] = true
+      tbl['$'.ord] = true
+      tbl['-'.ord] = true
+      tbl[':'.ord] = true
+      tbl['+'.ord] = true
+      tbl
+    end
+
     # Read identifier ($name or keyword)
     # Also handles special WAST syntax like nan:canonical, nan:arithmetic
     # and WAT memarg syntax like offset=0, align=1
     private def read_identifier : String
+      if @ascii
+        start_pos = @pos
+        while @pos < @len && IDENT_BYTES.unsafe_fetch(@bytes.unsafe_fetch(@pos))
+          @pos += 1
+          @column += 1
+        end
+        if @pos < @len && @bytes.unsafe_fetch(@pos) == 0x3D_u8 && @pos > start_pos # '='
+          @pos += 1
+          @column += 1
+          while @pos < @len
+            b = @bytes.unsafe_fetch(@pos)
+            break unless (b >= 0x30_u8 && b <= 0x39_u8) || (b >= 0x61_u8 && b <= 0x7A_u8) || (b >= 0x41_u8 && b <= 0x5A_u8) || b == 0x5F_u8
+            @pos += 1
+            @column += 1
+          end
+        end
+        @current_char = @pos < @len ? @bytes.unsafe_fetch(@pos).unsafe_chr : nil
+        return @source.byte_slice(start_pos, @pos - start_pos)
+      end
+
       start_pos = @pos
-      loc = current_location
 
       # Identifiers can start with $ or alphanumeric/special chars
       # The ':' is included to support WAST nan:canonical, nan:arithmetic syntax
