@@ -1,5 +1,8 @@
 # awsm-wat
 
+> [!WARNING]
+> **Experimental.** It does **not** yet pass the full WebAssembly 3.0 testsuite. Progress is tracked by the [conformance suite](https://github.com/awsm-cr/awsm/tree/main/conformance).
+
 [![CI](https://github.com/awsm-cr/awsm-wat/actions/workflows/ci.yml/badge.svg)](https://github.com/awsm-cr/awsm-wat/actions/workflows/ci.yml)
 
 WebAssembly text format (`.wat`) lexer, parser, and printer in pure Crystal. Translates between human-readable `.wat` source code and [`awsm-ast`](https://github.com/awsm-cr/awsm-ast) `AST::Module` structures.
