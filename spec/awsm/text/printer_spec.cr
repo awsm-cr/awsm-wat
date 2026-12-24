@@ -219,4 +219,14 @@ describe "Awsm::Text::Printer" do
       wat.should contain(")")
     end
   end
+
+  it "writes string literals" do
+    String.build { |io| Awsm::Text::Printer.string(io, "a\"\\\n\u{e9}".to_slice) }.should eq(%("a\\"\\\\\\0a\\c3\\a9"))
+  end
+
+  it "writes the contents of type definitions" do
+    mod = Awsm::Text::Parser.parse("(module (type (sub (struct))) (type (sub final 0 (struct (field i32)))) (type (func (param i32))))")
+    mod.types.map { |type| String.build { |io| Awsm::Text::Printer.new(io).type_definition(type) } }.should eq(
+      ["(sub (struct))", "(sub final 0 (struct (field i32)))", "(func (param i32))"])
+  end
 end

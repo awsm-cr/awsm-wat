@@ -29,6 +29,19 @@ module Awsm::Text
       @instructions = InstructionPrinter.new(@io, @indent)
     end
 
+    # Writes *bytes* to *io* as a string literal.
+    def self.string(io : IO, bytes : Bytes) : Nil
+      io << '"'
+      bytes.each do |byte|
+        case char = byte.unsafe_chr
+        when '"', '\\' then io << '\\' << char
+        when ' '..'~'  then io << char
+        else                io << '\\' << byte.to_s(16, precision: 2)
+        end
+      end
+      io << '"'
+    end
+
     # Writes *mod* without a trailing newline.
     def print(mod : AST::Module) : Nil
       @io << "(module"
@@ -90,14 +103,19 @@ module Awsm::Text
     private def type(type : Types::SubType, index : Int32, depth : Int32) : Nil
       field("type", index, depth) do
         @io << ' '
-        next composite_type(type.composite) if type.final? && type.super_types.empty?
-        @io << "(sub"
-        @io << " final" if type.final?
-        type.super_types.each { |supertype| @io << ' ' << supertype }
-        @io << ' '
-        composite_type(type.composite)
-        @io << ')'
+        type_definition(type)
       end
+    end
+
+    # Writes what a `(type …)` definition of *type* contains.
+    def type_definition(type : Types::SubType) : Nil
+      return composite_type(type.composite) if type.final? && type.super_types.empty?
+      @io << "(sub"
+      @io << " final" if type.final?
+      type.super_types.each { |supertype| @io << ' ' << supertype }
+      @io << ' '
+      composite_type(type.composite)
+      @io << ')'
     end
 
     private def composite_type(type : Types::CompositeType) : Nil
@@ -230,15 +248,7 @@ module Awsm::Text
     end
 
     private def string(bytes : Bytes) : Nil
-      @io << '"'
-      bytes.each do |byte|
-        case char = byte.unsafe_chr
-        when '"', '\\' then @io << '\\' << char
-        when ' '..'~'  then @io << char
-        else                @io << '\\' << byte.to_s(16, precision: 2)
-        end
-      end
-      @io << '"'
+      Printer.string(@io, bytes)
     end
   end
 end

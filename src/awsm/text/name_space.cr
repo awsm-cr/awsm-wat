@@ -53,8 +53,9 @@ module Awsm::Text
     # Field names of the struct types that have any.
     @fields = {} of UInt32 => NameSpace
 
-    def initialize(@tokens : TokenStream)
-      @type = NameSpace.new(@tokens, "type")
+    # Types are looked up in *type* if the text around the module defines them.
+    def initialize(@tokens : TokenStream, type : NameSpace? = nil)
+      @type = type || NameSpace.new(@tokens, "type")
       @func = NameSpace.new(@tokens, "func")
       @table = NameSpace.new(@tokens, "table")
       @memory = NameSpace.new(@tokens, "memory")
