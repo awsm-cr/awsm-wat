@@ -21,7 +21,7 @@ describe "Awsm::Text::Parser" do
       mod = Awsm::Text::Parser.parse(wat)
 
       mod.types.size.should eq(1)
-      func_type = mod.types[0]
+      func_type = mod.types.func_type(0)
       func_type.params.types.size.should eq(1)
       func_type.params.types[0].should eq(Awsm::Types::ValueType::I32)
       func_type.results.types.size.should eq(1)
@@ -66,7 +66,7 @@ describe "Awsm::Text::Parser" do
       func = mod.functions[0]
 
       # Check type was created
-      func_type = mod.types[func.type_idx]
+      func_type = mod.types.func_type(func.type_idx)
       func_type.params.types.size.should eq(2)
       func_type.results.types.size.should eq(1)
 
@@ -170,7 +170,7 @@ describe "Awsm::Text::Parser" do
 
       block = func.body[0].as(Awsm::AST::BlockInstruction)
       block.opcode.block?.should be_true
-      block.block_type.kind.value_type?.should be_true
+      block.block_type.should eq(Awsm::AST::BlockType.value(Awsm::Types::ValueType::I32))
       block.body.size.should eq(1)
     end
 
@@ -412,7 +412,7 @@ describe "Awsm::Text::Parser" do
       import = mod.imports[0]
       import.module_name.should eq("env")
       import.name.should eq("log")
-      import.kind.function?.should be_true
+      import.descriptor.should eq(Awsm::AST::Import::FunctionImport.new(0_u32))
     end
 
     it "parses exports" do
@@ -459,7 +459,7 @@ describe "Awsm::Text::Parser" do
       mod = Awsm::Text::Parser.parse(wat)
 
       mod.tables.size.should eq(1)
-      table = mod.tables[0]
+      table = mod.tables[0].table_type
       table.limits.min.should eq(5)
       table.limits.max.should eq(10)
       table.elem_type.func_ref?.should be_true

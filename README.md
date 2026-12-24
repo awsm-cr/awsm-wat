@@ -10,10 +10,12 @@ WebAssembly text format (`.wat`) lexer, parser, and printer in pure Crystal. Tra
 ## Features & Capabilities
 
 - **WAT Lexer & Parser (`Awsm::Text::Lexer`, `Awsm::Text::Parser`)**:
+  - All of WebAssembly 3.0, with `(@custom ...)` sections. Other annotations are ignored
   - Parses modules, types, imports, exports, functions, locals, parameters, results, tables, memories, globals, start, element/data segments, and inline abbreviations
   - Exact IEEE 754 `f32`/`f64` literal parsing including hexadecimal floats (`0x1.fffffep+127`), negative zero (`-0x0p+0`), `inf`, `-inf`, and `nan` / `nan:0x...` payloads
   - Nested block comments `(; ... (; ... ;) ... ;)` and line comments `;; ...`
   - Symbolic `$name` resolution for functions, locals, globals, types, memories, tables, and branch labels
+  - Raises `Awsm::Text::ParserError` with the location of the problem for malformed text
   - String literal escape decoding (`\00`, `\n`, `\t`, `\u{...}`)
 - **WAT Printer (`Awsm::Text::Printer`)**:
   - Disassembles any `AST::Module` (including modules decoded from `.wasm` via [`awsm-wasm`](https://github.com/awsm-cr/awsm-wasm)) into clean, indented `.wat` text that roundtrips back through `Awsm::Text::Parser`
@@ -70,6 +72,9 @@ File.write("program.wat", Awsm::Text::Printer.print(mod))
 ```bash
 crystal spec
 crystal tool format --check
+
+# Print and parse every module of the official testsuite (needs wasm-tools)
+crystal build conformance/roundtrip.cr -o roundtrip && python3 conformance/run.py ./roundtrip
 ```
 
 ## License

@@ -26,13 +26,12 @@ describe "Awsm::Text::Printer" do
         body: [Awsm::AST::I32ConstInstruction.new(42)] of Awsm::AST::Instruction
       )
       mod.functions << func
-      mod.function_types << 0_u32
 
       wat = Awsm::Text::Printer.print(mod)
 
       wat.should contain("(module")
-      wat.should contain("(type (func (result i32)))")
-      wat.should contain("(func (type 0)")
+      wat.should contain("(type (;0;) (func (result i32)))")
+      wat.should contain("(func (;0;) (type 0)")
       wat.should contain("i32.const 42")
     end
   end
@@ -57,7 +56,6 @@ describe "Awsm::Text::Printer" do
         ] of Awsm::AST::Instruction
       )
       mod.functions << func
-      mod.function_types << 0_u32
 
       wat = Awsm::Text::Printer.print(mod)
 
@@ -87,7 +85,6 @@ describe "Awsm::Text::Printer" do
         ] of Awsm::AST::Instruction
       )
       mod.functions << func
-      mod.function_types << 0_u32
 
       wat = Awsm::Text::Printer.print(mod)
 
@@ -118,7 +115,6 @@ describe "Awsm::Text::Printer" do
         ] of Awsm::AST::Instruction
       )
       mod.functions << func
-      mod.function_types << 0_u32
 
       wat = Awsm::Text::Printer.print(mod)
 
@@ -146,7 +142,6 @@ describe "Awsm::Text::Printer" do
         body: [Awsm::AST::I32ConstInstruction.new(42)] of Awsm::AST::Instruction
       )
       mod.functions << func
-      mod.function_types << 0_u32
 
       # Export the function
       export = Awsm::AST::Export.new("answer", Awsm::Types::ExternalKind::Function, 0_u32)
@@ -171,7 +166,6 @@ describe "Awsm::Text::Printer" do
       import = Awsm::AST::Import.new(
         "env",
         "log",
-        Awsm::AST::Import::ImportKind::Function,
         Awsm::AST::Import::FunctionImport.new(0_u32)
       )
       mod.imports << import
@@ -190,7 +184,7 @@ describe "Awsm::Text::Printer" do
 
       wat = Awsm::Text::Printer.print(mod)
 
-      wat.should contain("(memory 1 10)")
+      wat.should contain("(memory (;0;) 1 10)")
     end
 
     it "prints globals" do
@@ -205,7 +199,7 @@ describe "Awsm::Text::Printer" do
 
       wat = Awsm::Text::Printer.print(mod)
 
-      wat.should contain("(global (mut i32) (i32.const 0))")
+      wat.should contain("(global (;0;) (mut i32) i32.const 0)")
     end
   end
 

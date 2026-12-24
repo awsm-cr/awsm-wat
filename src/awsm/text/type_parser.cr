@@ -1,0 +1,235 @@
+require "./name_space"
+
+module Awsm::Text
+  # Parses types and type definitions.
+  # :nodoc:
+  class TypeParser
+    private alias Type = Types::ValueType
+
+    # Types that are spelled as one word.
+    private NAMED_TYPES = begin
+      types = {"i32" => Type::I32, "i64" => Type::I64, "f32" => Type::F32, "f64" => Type::F64, "v128" => Type::V128}
+      Types::AbstractHeapType.each { |type| types[type.shorthand] = Type.ref(type) }
+      types
+    end
+
+    # Names and types of the parameters or locals of a function.
+    alias Locals = Array({Token?, Types::ValueType})
+
+    def initialize(@tokens : TokenStream, @names : ModuleNames, @types : Types::TypeSection)
+    end
+
+    def value_type : Types::ValueType
+      value_type? || @tokens.unexpected
+    end
+
+    private def value_type? : Types::ValueType?
+      if @tokens.opening?("ref")
+        @tokens.open("ref")
+        nullable = @tokens.keyword?("null")
+        type = heap_type
+        @tokens.close
+        Type.ref(type, nullable)
+      elsif @tokens.peek.kind.atom? && (type = NAMED_TYPES[@tokens.peek.text]?)
+        @tokens.next
+        type
+      end
+    end
+
+    # Reads a reference type if one follows.
+    def ref_type? : Types::ValueType?
+      position = @tokens.position
+      type = value_type?
+      return type if type && type.reference?
+      @tokens.position = position
+      nil
+    end
+
+    def ref_type : Types::ValueType
+      ref_type? || @tokens.unexpected
+    end
+
+    def heap_type : Types::HeapType
+      token = @tokens.peek
+      if token.kind.atom? && (type = Types::AbstractHeapType.from_wat(token.text))
+        @tokens.next
+        Types::HeapType.abstract(type)
+      else
+        Types::HeapType.concrete(@names.type.index)
+      end
+    end
+
+    # Reads a type that may be wrapped in `(mut …)`.
+    private def mutable(& : -> T) : {T, Bool} forall T
+      return {yield, false} unless @tokens.open?("mut")
+      type = yield
+      @tokens.close
+      {type, true}
+    end
+
+    def global_type : Types::GlobalType
+      Types::GlobalType.new(*mutable { value_type })
+    end
+
+    private def field_type : Types::FieldType
+      Types::FieldType.new(*mutable { storage_type })
+    end
+
+    private def storage_type : Types::StorageType
+      Types::PackedType.each { |type| return type if @tokens.keyword?(type.to_wat) }
+      value_type
+    end
+
+    # Reads an address type. Returns whether it is `i64`.
+    def address_type : Bool
+      return true if @tokens.keyword?("i64")
+      @tokens.keyword?("i32")
+      false
+    end
+
+    def memory_type : Types::MemType
+      Types::MemType.new(limits(address_type))
+    end
+
+    def table_type : Types::TableType
+      table_type(address_type)
+    end
+
+    # Reads a table type after its address type.
+    def table_type(memory64 : Bool) : Types::TableType
+      Types::TableType.new(limits(memory64), ref_type)
+    end
+
+    # Reads limits after an address type.
+    def limits(memory64 : Bool) : Types::Limits
+      Types::Limits.new(@tokens.u64, @tokens.number? ? @tokens.u64 : nil, memory64)
+    end
+
+    # Reads every `(param …)` clause that follows. Raises for names unless they
+    # are *allowed*.
+    private def params(names_allowed : Bool) : Locals
+      declarations("param", names_allowed)
+    end
+
+    # Reads every `(local …)` clause that follows.
+    def locals : Locals
+      declarations("local", true)
+    end
+
+    private def declarations(keyword : String, names_allowed : Bool) : Locals
+      result = Locals.new
+      while @tokens.open?(keyword)
+        if names_allowed && (id = @tokens.id?)
+          result << {id, value_type}
+        else
+          until @tokens.closing?
+            result << {nil, value_type}
+          end
+        end
+        @tokens.close
+      end
+      result
+    end
+
+    # Reads every `(result …)` clause that follows.
+    def results : Array(Types::ValueType)
+      result = [] of Types::ValueType
+      while @tokens.open?("result")
+        until @tokens.closing?
+          result << value_type
+        end
+        @tokens.close
+      end
+      result
+    end
+
+    # Reads a reference to a function type, by index, by signature or both.
+    # Returns the type's index and the function's parameters. Signatures that
+    # are not defined yet are added to the module.
+    def type_use(names_allowed = false) : {UInt32, Locals}
+      explicit = explicit_type
+      start = @tokens.peek
+      params = params(names_allowed)
+      signature = Types::FuncType.new(params.map(&.last), results)
+      if explicit.nil?
+        {@types.intern(signature), params}
+      elsif start == @tokens.peek
+        type = @types[explicit]?.try(&.func_type?)
+        {explicit, type ? type.params.map { |param| {nil.as(Token?), param} } : params}
+      else
+        @tokens.fail("unknown type #{explicit}", start) unless type = @types[explicit]?
+        @tokens.fail("inline function type does not match type #{explicit}", start) unless type.func_type? == signature
+        {explicit, params}
+      end
+    end
+
+    private def explicit_type : UInt32?
+      return unless @tokens.open?("type")
+      @names.type.index.tap { @tokens.close }
+    end
+
+    def block_type : AST::BlockType
+      start = @tokens.position
+      return AST::BlockType.type_idx(type_use.first) if @tokens.opening?("type") || @tokens.opening?("param")
+      results = results()
+      case results.size
+      when 0 then AST::BlockType.empty
+      when 1 then AST::BlockType.value(results.first)
+      else
+        @tokens.position = start
+        AST::BlockType.type_idx(type_use.first)
+      end
+    end
+
+    # Reads the contents of a `(type …)` definition, which has *index*.
+    def definition(index : UInt32) : Types::SubType
+      @tokens.id?
+      return Types::SubType.new(composite_type(index)) unless @tokens.open?("sub")
+      final = @tokens.keyword?("final")
+      supertypes = [] of UInt32
+      while supertype = @names.type.index?
+        supertypes << supertype
+      end
+      type = composite_type(index)
+      @tokens.close
+      Types::SubType.new(type, final, supertypes)
+    end
+
+    private def composite_type(index : UInt32) : Types::CompositeType
+      type = if @tokens.open?("func")
+               params = params(names_allowed: true)
+               check_names(params)
+               Types::FuncType.new(params.map(&.last), results)
+             elsif @tokens.open?("struct")
+               Types::StructType.new(fields(@names.define_fields(index)))
+             else
+               @tokens.open("array")
+               Types::ArrayType.new(field_type)
+             end
+      @tokens.close
+      type
+    end
+
+    private def check_names(params : Locals) : Nil
+      names = NameSpace.new(@tokens, "local")
+      params.each { |id, _| names.define(id) }
+    end
+
+    private def fields(names : NameSpace) : Array(Types::FieldType)
+      fields = [] of Types::FieldType
+      while @tokens.open?("field")
+        if id = @tokens.id?
+          names.define(id)
+          fields << field_type
+        else
+          until @tokens.closing?
+            names.define
+            fields << field_type
+          end
+        end
+        @tokens.close
+      end
+      fields
+    end
+  end
+end
