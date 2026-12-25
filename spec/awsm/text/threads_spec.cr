@@ -13,7 +13,7 @@ describe "Threads" do
         (memory (export "c") 1 2 shared)
         (memory 1 2))
       WAT
-    imports = mod.imports.map(&.desc.as(Awsm::Types::MemType))
+    imports = mod.imports.map(&.descriptor.as(Awsm::AST::Import::MemoryImport).mem_type)
     (imports + mod.memories).map(&.shared?).should eq [true, true, true, false]
     imports[1].limits.memory64?.should be_true
     text = Awsm::Text::Printer.print(mod)
@@ -43,7 +43,7 @@ describe "Threads" do
       immediate = opcode.atomic_fence? ? "" : " offset=4"
       mod = Awsm::Text::Parser.parse("(module (memory 1 1 shared) (func #{opcode.to_name}#{immediate}))")
       text = Awsm::Text::Printer.print(mod)
-      text.should contain("#{opcode.to_name}#{immediate}\n")
+      text.should contain(" #{opcode.to_name}#{immediate})")
       Awsm::Binary::Encoder.encode(Awsm::Text::Parser.parse(text)).should eq Awsm::Binary::Encoder.encode(mod)
     end
   end
