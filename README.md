@@ -7,7 +7,7 @@ WebAssembly text format (`.wat`) lexer, parser, and printer in pure Crystal. Tra
 ## Features & Capabilities
 
 - **WAT Lexer & Parser (`Awsm::Text::Lexer`, `Awsm::Text::Parser`)**:
-  - All of WebAssembly 3.0, with `(@custom ...)` sections. Other annotations are ignored
+  - All of WebAssembly 3.0 and the threads proposal, with `(@custom ...)` sections. Other annotations are ignored
   - Parses modules, types, imports, exports, functions, locals, parameters, results, tables, memories, globals, start, element/data segments, and inline abbreviations
   - Exact IEEE 754 `f32`/`f64` literal parsing including hexadecimal floats (`0x1.fffffep+127`), negative zero (`-0x0p+0`), `inf`, `-inf`, and `nan` / `nan:0x...` payloads
   - Nested block comments `(; ... (; ... ;) ... ;)` and line comments `;; ...`
