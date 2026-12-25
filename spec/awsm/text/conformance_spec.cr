@@ -154,3 +154,24 @@ describe "WebAssembly 3.0 text" do
     String.build { |io| Awsm::Text::Printer.new(io, "\t").print(mod) }.should eq("(module\n\t(memory (;0;) 1))")
   end
 end
+
+describe "Keywords of the text format" do
+  it "tells them from identifiers and strings with the same text" do
+    {
+      %[(module (func $nop))]                         => true,
+      %[(module (func $f $nop))]                      => false,
+      %[(module (func ($nop)))]                       => false,
+      %[(module (func "nop"))]                        => false,
+      %[(module ($func))]                             => false,
+      %[(module (func) (export "f" ($func 0)))]       => false,
+      %[(module (import "m" "f" ("func")))]           => false,
+      %[(module (func (v128.const $i64x2 0 0) drop))] => false,
+    }.each do |source, valid|
+      if valid
+        Awsm::Text::Parser.parse(source)
+      else
+        expect_raises(Awsm::Text::ParserError, "unexpected token") { Awsm::Text::Parser.parse(source) }
+      end
+    end
+  end
+end

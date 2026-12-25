@@ -73,8 +73,7 @@ module Awsm::Text
           fields << Field.new(@tokens.next, @tokens.position, 0_u32)
         else
           @tokens.unexpected unless @tokens.next.kind.left_paren?
-          keyword = @tokens.next
-          @tokens.unexpected(keyword) unless keyword.kind.atom?
+          keyword = @tokens.keyword_token
           fields << Field.new(keyword, @tokens.position, declare(keyword))
         end
         skip_field(fields.last.keyword)
@@ -96,7 +95,7 @@ module Awsm::Text
         @tokens.name
         @tokens.name
         @tokens.unexpected unless @tokens.next.kind.left_paren?
-        declare(@tokens.next).tap { skip_field(keyword) }
+        declare(@tokens.keyword_token).tap { skip_field(keyword) }
       when "type", "func", "table", "memory", "global", "tag", "elem", "data"
         names(keyword.text).define(@tokens.id?)
       when "export", "start"
@@ -288,7 +287,7 @@ module Awsm::Text
     private def export : Nil
       name = @tokens.name
       @tokens.unexpected unless @tokens.next.kind.left_paren?
-      token = @tokens.next
+      token = @tokens.keyword_token
       kind = Kind.values.find { |kind| token.atom?(kind.to_wat) } || @tokens.unexpected(token)
       @module.exports << AST::Export.new(name, kind, names(token.text).index)
       @tokens.close

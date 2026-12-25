@@ -129,7 +129,7 @@ module Awsm::Text
     # Reads an instruction or part of one that is not in parentheses.
     private def flat(body : AST::Expression) : Nil
       check_accepts_instructions
-      token = @tokens.next
+      token = @tokens.keyword_token
       case token.text
       when "block", "loop", "try_table" then push(block(Frame::Kind::Flat, body, token))
       when "if"                         then push(block(Frame::Kind::FlatThen, body, token))
@@ -162,8 +162,7 @@ module Awsm::Text
     # Reads the start of an instruction in parentheses.
     private def open(body : AST::Expression) : Nil
       @tokens.next
-      token = @tokens.next
-      @tokens.unexpected(token) unless token.kind.atom?
+      token = @tokens.keyword_token
       frame = @frames.last?
       case frame.try(&.kind)
       when Nil # A sequence of instructions
@@ -402,7 +401,7 @@ module Awsm::Text
 
     # Reads the shape and lanes of a vector.
     private def vector_literal : StaticArray(UInt8, 16)
-      shape = @tokens.next
+      shape = @tokens.keyword_token
       io = IO::Memory.new(16)
       case shape.text
       when "i8x16" then 16.times { io.write_byte(@tokens.integer(8).to_u8) }

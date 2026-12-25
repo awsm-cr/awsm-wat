@@ -87,6 +87,12 @@ module Awsm::Text
       peek.kind.atom? ? self.next.text : unexpected
     end
 
+    # Reads any keyword, as a token to report problems with. An identifier or a
+    # string with the same text is something else.
+    def keyword_token : Token
+      peek.kind.atom? ? self.next : unexpected
+    end
+
     # Reads an identifier if there is one.
     def id? : Token?
       self.next if peek.kind.id?
