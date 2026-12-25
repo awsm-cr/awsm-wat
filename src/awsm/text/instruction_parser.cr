@@ -67,8 +67,8 @@ module Awsm::Text
 
     # Mnemonics of plain instructions, and `select`.
     private MNEMONICS = begin
-      names = {} of String => AST::Opcode | AST::FcOpcode | AST::GcOpcode | AST::SimdOpcode | AST::AtomicOpcode | AST::AtomicObjectOpcode
-      {AST::Opcode, AST::FcOpcode, AST::GcOpcode, AST::SimdOpcode, AST::AtomicOpcode, AST::AtomicObjectOpcode}.each do |type|
+      names = {} of String => AST::Opcode | AST::FcOpcode | AST::GcOpcode | AST::SimdOpcode | AST::AtomicOpcode | AST::AtomicObjectOpcode | AST::WaitQueueOpcode
+      {AST::Opcode, AST::FcOpcode, AST::GcOpcode, AST::SimdOpcode, AST::AtomicOpcode, AST::AtomicObjectOpcode, AST::WaitQueueOpcode}.each do |type|
         type.each { |opcode| type.from_name(opcode.to_name).try { |canonical| names[opcode.to_name] = canonical } }
       end
       names
@@ -264,6 +264,7 @@ module Awsm::Text
       in AST::SimdOpcode         then vector(opcode)
       in AST::AtomicOpcode       then atomic(opcode)
       in AST::AtomicObjectOpcode then atomic_object(opcode)
+      in AST::WaitQueueOpcode    then wait_queue(opcode)
       in Nil                     then @tokens.fail("unknown operator #{token}", token)
       end
     end
@@ -389,9 +390,29 @@ module Awsm::Text
     end
 
     private def atomic(opcode : AST::AtomicOpcode) : AST::Instruction
-      return AST::AtomicFenceInstruction.new if opcode.atomic_fence?
-      return AST::AtomicPauseInstruction.new if opcode.pause?
-      AST::AtomicMemInstruction.new(opcode, memarg(opcode))
+      case opcode.operation
+      when .fence?          then AST::AtomicFenceInstruction.new(memory_ordering? || AST::MemoryOrdering::SeqCst)
+      when .pause?          then AST::AtomicPauseInstruction.new
+      when .publish?        then AST::PublishInstruction.new
+      when .wait?, .notify? then AST::AtomicMemInstruction.new(opcode, memarg(opcode))
+      else
+        memory = @names.memory.index? || 0_u32
+        ordering = memory_ordering?
+        AST::AtomicMemInstruction.new(opcode, memarg(opcode, memory), ordering)
+      end
+    end
+
+    private def wait_queue(opcode : AST::WaitQueueOpcode) : AST::Instruction
+      return AST::WaitQueueInstruction.new(opcode) unless place = opcode.place
+      case place
+      in .global? then AST::WaitQueueInstruction.new(opcode, @names.global.index)
+      in .table?  then AST::WaitQueueInstruction.new(opcode, @names.table.index? || 0_u32)
+      in .memory? then AST::WaitQueueInstruction.new(opcode, @names.memory.index? || 0_u32)
+      in .array?  then AST::WaitQueueInstruction.new(opcode, @names.type.index)
+      in .struct?
+        type = @names.type.index
+        AST::WaitQueueInstruction.new(opcode, type, @names.fields(type).index)
+      end
     end
 
     private def atomic_object(opcode : AST::AtomicObjectOpcode) : AST::Instruction
@@ -409,12 +430,12 @@ module Awsm::Text
     # The tests of the proposal write `acq_rel` where the proposal and other tools
     # have `acqrel`. Both are accepted.
     private def memory_ordering : AST::MemoryOrdering
-      token = @tokens.keyword_token
-      case token.text
-      when "seqcst"            then AST::MemoryOrdering::SeqCst
-      when "acqrel", "acq_rel" then AST::MemoryOrdering::AcqRel
-      else                          @tokens.fail("expected a memory ordering: seqcst or acqrel", token)
-      end
+      memory_ordering? || @tokens.fail("expected a memory ordering: seqcst or acqrel", @tokens.peek)
+    end
+
+    private def memory_ordering? : AST::MemoryOrdering?
+      return AST::MemoryOrdering::SeqCst if @tokens.keyword?("seqcst")
+      AST::MemoryOrdering::AcqRel if @tokens.keyword?("acqrel") || @tokens.keyword?("acq_rel")
     end
 
     private def lane : UInt8
@@ -451,7 +472,11 @@ module Awsm::Text
       following = @tokens.peek(1).text
       lone_number = lane_follows && @tokens.number? && !@tokens.number?(1) &&
                     !following.starts_with?("offset=") && !following.starts_with?("align=")
-      memory = lone_number ? 0_u32 : @names.memory.index? || 0_u32
+      memarg(opcode, lone_number ? 0_u32 : @names.memory.index? || 0_u32)
+    end
+
+    # Reads the offset and alignment of an access to *memory*.
+    private def memarg(opcode : AST::Opcode | AST::SimdOpcode | AST::AtomicOpcode, memory : UInt32) : AST::MemArg
       offset = attribute("offset=") || 0_u64
       align = attribute("align=") || opcode.access_size.not_nil!.to_u64
       unless align.popcount == 1

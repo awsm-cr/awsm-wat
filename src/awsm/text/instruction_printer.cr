@@ -70,7 +70,7 @@ module Awsm::Text
     private def immediates(instruction : AST::Instruction) : Nil
       case instruction
       when AST::SimpleInstruction, AST::FcInstruction, AST::GcSimpleInstruction, AST::SimdInstruction,
-           AST::AtomicFenceInstruction, AST::AtomicPauseInstruction
+           AST::AtomicPauseInstruction, AST::PublishInstruction
         # No immediates
       when AST::VarInstruction                                    then operands(instruction.index)
       when AST::I32ConstInstruction, AST::I64ConstInstruction     then operands(instruction.value)
@@ -133,7 +133,11 @@ module Awsm::Text
       when AST::SimdShuffleInstruction then instruction.lanes.each { |lane| operands(lane) }
       when AST::SimdLaneInstruction    then operands(instruction.lane)
       when AST::SimdMemInstruction     then memarg(instruction.memarg, instruction.simd_opcode.access_size)
-      when AST::AtomicMemInstruction   then memarg(instruction.memarg, instruction.atomic_opcode.access_size)
+      when AST::AtomicMemInstruction   then memarg(instruction.memarg, instruction.atomic_opcode.access_size, instruction.ordering)
+      when AST::AtomicFenceInstruction then operands(instruction.ordering.to_wat) unless instruction.ordering.seq_cst?
+      when AST::WaitQueueInstruction
+        operands(instruction.index) if instruction.wait_opcode.place
+        operands(instruction.field_idx) if instruction.wait_opcode.struct_wait?
       when AST::AtomicObjectInstruction
         operands(instruction.ordering.to_wat, instruction.index)
         operands(instruction.field_idx) if instruction.object_opcode.place.struct?
@@ -161,8 +165,9 @@ module Awsm::Text
       @io << ')'
     end
 
-    private def memarg(memarg : AST::MemArg, natural : Int32?) : Nil
+    private def memarg(memarg : AST::MemArg, natural : Int32?, ordering : AST::MemoryOrdering? = nil) : Nil
       operands(memarg.mem_idx) unless memarg.mem_idx == 0
+      operands(ordering.to_wat) if ordering
       @io << " offset=" << memarg.offset unless memarg.offset == 0
       align = 1_u64 << memarg.align
       @io << " align=" << align unless align == natural

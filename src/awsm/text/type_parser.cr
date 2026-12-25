@@ -83,16 +83,28 @@ module Awsm::Text
     end
 
     # The proposal writes `(shared (mut i32))` for a mutable shared global, but its
-    # tests and other tools `(shared mut i32)`. Both are accepted.
+    # tests and other tools `(shared mut i32)`. Both are accepted, also for
+    # `thread_local`.
     def global_type : Types::GlobalType
-      return Types::GlobalType.new(*mutable { value_type }) unless @tokens.open?("shared")
+      shared = global_share?
+      return Types::GlobalType.new(*mutable { value_type }) if shared.nil?
       if @tokens.keyword?("mut")
         type, mutable = value_type, true
       else
         type, mutable = mutable { value_type }
       end
       @tokens.close
-      Types::GlobalType.new(type, mutable, shared: true)
+      Types::GlobalType.new(type, mutable, shared: shared, thread_local: !shared)
+    end
+
+    # Whether `(shared …)` follows rather than `(thread_local …)`, or `nil` if neither
+    # does.
+    private def global_share? : Bool?
+      if @tokens.open?("shared")
+        true
+      elsif @tokens.open?("thread_local")
+        false
+      end
     end
 
     private def field_type : Types::FieldType

@@ -69,6 +69,50 @@ describe "Shared everything" do
     end
   end
 
+  it "reads and prints thread-local globals" do
+    mod = parse(<<-WAT)
+      (import "" "" (global (thread_local mut i64)))
+      (global (thread_local i32) (i32.const 0))
+      (global (thread_local mut i32) (i32.const 0))
+      (global (export "a") (thread_local (mut i32)) (i32.const 0))
+      WAT
+    mod.globals.map { |global| {global.global_type.mutable, global.global_type.thread_local?} }.should eq [{false, true}, {true, true}, {true, true}]
+    text = print(mod)
+    text.scan("(thread_local mut i32)").size.should eq 2
+    text.should contain "(thread_local mut i64)"
+    expect_raises(Awsm::Text::ParserError) { parse("(global (shared thread_local i32) (i32.const 0))") }
+  end
+
+  it "reads and prints wait queues" do
+    immediates = {"struct.wait" => "$s $x", "array.wait" => "$a", "global.wait" => "$g", "table.wait" => "$t",
+                  "memory.wait32" => "$m", "memory.wait64" => "$m"}
+    printed = {"struct.wait" => " 1 1", "array.wait" => " 0", "global.wait" => " 1", "table.wait" => " 1",
+               "memory.wait32" => " 1", "memory.wait64" => " 1"}
+    Awsm::AST::WaitQueueOpcode.each do |opcode|
+      mod = parse(<<-WAT)
+        (type $a (array i32)) (type $s (struct (field i32) (field $x i32)))
+        (global i32 (i32.const 0)) (global $g i32 (i32.const 0)) (table 1 anyref) (table $t 1 anyref) (memory 1) (memory $m 1)
+        (func (param waitqueueref (ref (shared nowaitqueue))) publish #{opcode.to_name} #{immediates[opcode.to_name]?})
+        WAT
+      print(mod).should contain "#{opcode.to_name}#{printed[opcode.to_name]?})\n"
+    end
+    # Like other instructions, these use the first table or memory unless told otherwise.
+    print(parse("(table 1 anyref) (memory 1) (func table.wait memory.wait32)")).should contain "memory.wait32 0"
+  end
+
+  it "reads and prints the ordering of accesses to memory" do
+    text = print(parse(<<-WAT))
+      (memory 1) (memory $m 1)
+      (func i32.atomic.load acqrel offset=4 i32.atomic.rmw.add $m seqcst align=2 i32.atomic.store acq_rel
+        i32.atomic.load offset=8 atomic.fence acqrel atomic.fence seqcst atomic.fence)
+      WAT
+    {"i32.atomic.load acqrel offset=4", "i32.atomic.rmw.add 1 seqcst align=2", "i32.atomic.store acqrel",
+     "i32.atomic.load offset=8", "atomic.fence acqrel"}.each { |line| text.should contain "#{line}\n" }
+    text.scan(/atomic.fence[\n)]/).size.should eq 2
+    expect_raises(Awsm::Text::ParserError) { parse("(memory 1) (func i32.load acqrel)") }
+    expect_raises(Awsm::Text::ParserError) { parse("(memory 1) (func memory.atomic.wait32 acqrel)") }
+  end
+
   it "reads and prints ref.i31_shared" do
     print(parse("(func ref.i31_shared)")).should contain "ref.i31_shared"
   end
