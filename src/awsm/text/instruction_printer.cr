@@ -69,7 +69,8 @@ module Awsm::Text
 
     private def immediates(instruction : AST::Instruction) : Nil
       case instruction
-      when AST::SimpleInstruction, AST::FcInstruction, AST::GcSimpleInstruction, AST::SimdInstruction
+      when AST::SimpleInstruction, AST::FcInstruction, AST::GcSimpleInstruction, AST::SimdInstruction,
+           AST::AtomicFenceInstruction
         # No immediates
       when AST::VarInstruction                                    then operands(instruction.index)
       when AST::I32ConstInstruction, AST::I64ConstInstruction     then operands(instruction.value)
@@ -132,6 +133,7 @@ module Awsm::Text
       when AST::SimdShuffleInstruction then instruction.lanes.each { |lane| operands(lane) }
       when AST::SimdLaneInstruction    then operands(instruction.lane)
       when AST::SimdMemInstruction     then memarg(instruction.memarg, instruction.simd_opcode.access_size)
+      when AST::AtomicMemInstruction   then memarg(instruction.memarg, instruction.atomic_opcode.access_size)
       when AST::SimdMemLaneInstruction
         memarg(instruction.memarg, instruction.simd_opcode.access_size)
         operands(instruction.lane)

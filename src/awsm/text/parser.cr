@@ -267,7 +267,7 @@ module Awsm::Text
         @module.memories << Types::MemType.new(Types::Limits.new(pages, pages, memory64))
         @module.data << AST::Data.active(field.index, start_of(memory64), bytes)
       else
-        @module.memories << Types::MemType.new(@types.limits(memory64))
+        @module.memories << @types.memory_type(memory64)
       end
     end
 

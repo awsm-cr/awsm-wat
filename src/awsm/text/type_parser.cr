@@ -88,7 +88,12 @@ module Awsm::Text
     end
 
     def memory_type : Types::MemType
-      Types::MemType.new(limits(address_type))
+      memory_type(address_type)
+    end
+
+    # Reads a memory type after its address type.
+    def memory_type(memory64 : Bool) : Types::MemType
+      Types::MemType.new(limits(memory64), shared: !!@tokens.keyword?("shared"))
     end
 
     def table_type : Types::TableType
