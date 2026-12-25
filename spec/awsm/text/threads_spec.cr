@@ -23,7 +23,7 @@ describe "Threads" do
   end
 
   it "does not accept other shared things" do
-    ["(table 1 2 shared funcref)", "(table 1 2 funcref shared)", "(memory shared 1 2)", "(memory 1 2 shared shared)"].each do |field|
+    ["(table 1 2 shared funcref)", "(table 1 2 funcref shared)", "(memory 1 2 shared shared)"].each do |field|
       expect_raises(Awsm::Text::ParserError) { Awsm::Text::Parser.parse("(module #{field})") }
     end
   end
@@ -40,7 +40,7 @@ describe "Threads" do
 
   it "prints what it reads for every atomic instruction" do
     Awsm::AST::AtomicOpcode.each do |opcode|
-      immediate = opcode.atomic_fence? ? "" : " offset=4"
+      immediate = opcode.access_size ? " offset=4" : ""
       mod = Awsm::Text::Parser.parse("(module (memory 1 1 shared) (func #{opcode.to_name}#{immediate}))")
       text = Awsm::Text::Printer.print(mod)
       text.should contain(" #{opcode.to_name}#{immediate})")

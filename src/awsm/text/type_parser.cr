@@ -30,6 +30,12 @@ module Awsm::Text
         type = heap_type
         @tokens.close
         Type.ref(type, nullable)
+      elsif @tokens.open?("shared")
+        # `(shared anyref)` is short for `(ref null (shared any))`.
+        type = NAMED_TYPES[@tokens.peek.text]?.try(&.ref_type) || @tokens.unexpected
+        @tokens.next
+        @tokens.close
+        Type.ref(type.heap_type.abstract_type.not_nil!, sharedness: Types::Sharedness::Shared)
       elsif @tokens.peek.kind.atom? && (type = NAMED_TYPES[@tokens.peek.text]?)
         @tokens.next
         type
@@ -50,13 +56,22 @@ module Awsm::Text
     end
 
     def heap_type : Types::HeapType
-      token = @tokens.peek
-      if token.kind.atom? && (type = Types::AbstractHeapType.from_wat(token.text))
-        @tokens.next
+      if @tokens.open?("shared")
+        type = abstract_type? || @tokens.unexpected
+        @tokens.close
+        Types::HeapType.abstract(type, :shared)
+      elsif type = abstract_type?
         Types::HeapType.abstract(type)
       else
         Types::HeapType.concrete(@names.type.index)
       end
+    end
+
+    private def abstract_type? : Types::AbstractHeapType?
+      token = @tokens.peek
+      return unless token.kind.atom? && (type = Types::AbstractHeapType.from_wat(token.text))
+      @tokens.next
+      type
     end
 
     # Reads a type that may be wrapped in `(mut …)`.
@@ -67,8 +82,17 @@ module Awsm::Text
       {type, true}
     end
 
+    # The proposal writes `(shared (mut i32))` for a mutable shared global, but its
+    # tests and other tools `(shared mut i32)`. Both are accepted.
     def global_type : Types::GlobalType
-      Types::GlobalType.new(*mutable { value_type })
+      return Types::GlobalType.new(*mutable { value_type }) unless @tokens.open?("shared")
+      if @tokens.keyword?("mut")
+        type, mutable = value_type, true
+      else
+        type, mutable = mutable { value_type }
+      end
+      @tokens.close
+      Types::GlobalType.new(type, mutable, shared: true)
     end
 
     private def field_type : Types::FieldType
@@ -88,21 +112,28 @@ module Awsm::Text
     end
 
     def memory_type : Types::MemType
-      memory_type(address_type)
+      memory_type(shared, address_type)
     end
 
-    # Reads a memory type after its address type.
-    def memory_type(memory64 : Bool) : Types::MemType
-      Types::MemType.new(limits(memory64), shared: !!@tokens.keyword?("shared"))
+    # Reads the word that marks something as shared, if it is there.
+    def shared : Bool
+      @tokens.keyword?("shared")
+    end
+
+    # Reads a memory type after its address type. It may have been marked as
+    # *shared* before that or be marked at its end.
+    def memory_type(shared : Bool, memory64 : Bool) : Types::MemType
+      limits = limits(memory64)
+      Types::MemType.new(limits, shared || shared())
     end
 
     def table_type : Types::TableType
-      table_type(address_type)
+      table_type(shared, address_type)
     end
 
     # Reads a table type after its address type.
-    def table_type(memory64 : Bool) : Types::TableType
-      Types::TableType.new(limits(memory64), ref_type)
+    def table_type(shared : Bool, memory64 : Bool) : Types::TableType
+      Types::TableType.new(limits(memory64), ref_type, shared)
     end
 
     # Reads limits after an address type.
@@ -189,15 +220,26 @@ module Awsm::Text
     # Reads the contents of a `(type …)` definition, which has *index*.
     def definition(index : UInt32) : Types::SubType
       @tokens.id?
-      return Types::SubType.new(composite_type(index)) unless @tokens.open?("sub")
+      unless @tokens.open?("sub")
+        type, shared = shared_type(index)
+        return Types::SubType.new(type, shared: shared)
+      end
       final = @tokens.keyword?("final")
       supertypes = [] of UInt32
       while supertype = @names.type.index?
         supertypes << supertype
       end
+      type, shared = shared_type(index)
+      @tokens.close
+      Types::SubType.new(type, final, supertypes, shared)
+    end
+
+    # Reads a type that may be wrapped in `(shared …)`.
+    private def shared_type(index : UInt32) : {Types::CompositeType, Bool}
+      return {composite_type(index), false} unless @tokens.open?("shared")
       type = composite_type(index)
       @tokens.close
-      Types::SubType.new(type, final, supertypes)
+      {type, true}
     end
 
     private def composite_type(index : UInt32) : Types::CompositeType

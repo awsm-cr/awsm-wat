@@ -238,9 +238,11 @@ module Awsm::Text
 
     private def table(field : Field) : Nil
       return if import_or_exports?(field, Kind::Table)
+      shared = @types.shared
       memory64 = @types.address_type
-      if @tokens.number?
-        type = @types.table_type(memory64)
+      # A shared table with 64-bit indices has no short form.
+      if @tokens.number? || (shared && memory64)
+        type = @types.table_type(shared, memory64)
         init = @instructions.expression unless @tokens.closing?
         @module.tables << AST::Table.new(type, init)
       else
@@ -249,24 +251,25 @@ module Awsm::Text
         functions = @tokens.index?
         init = functions ? function_references : element_expressions
         @tokens.close
-        @module.tables << AST::Table.new(Types::TableType.new(Types::Limits.new(init.size, init.size, memory64), type))
+        @module.tables << AST::Table.new(Types::TableType.new(Types::Limits.new(init.size, init.size, memory64), type, shared))
         # A list of functions has a more precise type than most tables.
         type = @functions if functions && type.func_ref?
-        @module.elements << AST::Element.active(field.index, start_of(memory64), type, init)
+        @module.elements << AST::Element.active(field.index, start_of(memory64), type, init, shared)
       end
     end
 
     private def memory(field : Field) : Nil
       return if import_or_exports?(field, Kind::Memory)
+      shared = @types.shared
       memory64 = @types.address_type
       if @tokens.open?("data")
         bytes = @tokens.strings
         @tokens.close
         pages = (bytes.size.to_i64 + 0xffff) >> 16
-        @module.memories << Types::MemType.new(Types::Limits.new(pages, pages, memory64))
+        @module.memories << Types::MemType.new(Types::Limits.new(pages, pages, memory64), shared)
         @module.data << AST::Data.active(field.index, start_of(memory64), bytes)
       else
-        @module.memories << @types.memory_type(memory64)
+        @module.memories << @types.memory_type(shared, memory64)
       end
     end
 
@@ -297,13 +300,13 @@ module Awsm::Text
       @tokens.id?
       if @tokens.keyword?("declare")
         @module.elements << AST::Element.declarative(*element_list)
-      elsif @tokens.peek.kind.left_paren? && !@tokens.opening?("ref")
+      elsif @tokens.peek.kind.left_paren? && !@tokens.opening?("ref") && !@tokens.opening?("shared")
         explicit = @tokens.opening?("table")
         table = use("table", @names.table)
         offset = wrapped_expression("offset")
         plain = !explicit && (@tokens.index? || @tokens.closing?)
-        type, init = plain ? {@functions, function_references} : element_list
-        @module.elements << AST::Element.active(table, offset, type, init)
+        type, init, shared = plain ? {@functions, function_references, false} : element_list
+        @module.elements << AST::Element.active(table, offset, type, init, shared)
       else
         @module.elements << AST::Element.passive(*element_list)
       end
@@ -322,10 +325,16 @@ module Awsm::Text
       @instructions.expression.tap { @tokens.close }
     end
 
-    # Reads the type and contents of an element segment.
-    private def element_list : {Types::ValueType, Array(AST::Expression)}
-      return {@functions, function_references} if @tokens.keyword?("func")
-      {@types.ref_type, element_expressions}
+    # Reads the type and contents of an element segment, and whether it is shared.
+    private def element_list : {Types::ValueType, Array(AST::Expression), Bool}
+      return {@functions, function_references, false} if @tokens.keyword?("func")
+      # What is in a shared segment has a type in parentheses, unlike in the short
+      # form of a shared type.
+      shared = @tokens.opening?("shared") && @tokens.peek(2).kind.left_paren?
+      @tokens.open("shared") if shared
+      type = @types.ref_type
+      @tokens.close if shared
+      {type, element_expressions, shared}
     end
 
     private def element_expressions : Array(AST::Expression)
@@ -347,9 +356,11 @@ module Awsm::Text
     private def data : Nil
       @tokens.id?
       @module.data << if @tokens.peek.kind.left_paren?
-        AST::Data.active(use("memory", @names.memory), wrapped_expression("offset"), @tokens.strings)
+        memory, offset, shared = use("memory", @names.memory), wrapped_expression("offset"), @types.shared
+        AST::Data.active(memory, offset, @tokens.strings, shared)
       else
-        AST::Data.passive(@tokens.strings)
+        shared = @types.shared
+        AST::Data.passive(@tokens.strings, shared)
       end
     end
 

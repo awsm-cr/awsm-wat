@@ -109,13 +109,19 @@ module Awsm::Text
 
     # Writes what a `(type …)` definition of *type* contains.
     def type_definition(type : Types::SubType) : Nil
-      return composite_type(type.composite) if type.final? && type.super_types.empty?
+      return shared_type(type) if type.final? && type.super_types.empty?
       @io << "(sub"
       @io << " final" if type.final?
       type.super_types.each { |supertype| @io << ' ' << supertype }
       @io << ' '
-      composite_type(type.composite)
+      shared_type(type)
       @io << ')'
+    end
+
+    private def shared_type(type : Types::SubType) : Nil
+      @io << "(shared " if type.shared?
+      composite_type(type.composite)
+      @io << ')' if type.shared?
     end
 
     private def composite_type(type : Types::CompositeType) : Nil
@@ -202,7 +208,8 @@ module Awsm::Text
           @io << " func"
           functions.each { |function| @io << ' ' << function }
         else
-          @io << ' ' << element.elem_type
+          @io << (element.shared? ? " (shared " : " ") << element.elem_type
+          @io << ')' if element.shared?
           element.init.each { |init| expression("item", init) }
         end
       end
@@ -211,6 +218,7 @@ module Awsm::Text
     # Indices of the functions *element* consists of, or `nil` if it has
     # another type or contains other expressions.
     private def function_references(element : AST::Element) : Array(UInt32)?
+      return if element.shared?
       return unless element.elem_type == Types::ValueType.ref(Types::AbstractHeapType::Func, nullable: false)
       element.init.map do |init|
         reference = init.first?
@@ -223,7 +231,7 @@ module Awsm::Text
       field("data", index) do
         @io << " (memory " << data.mem_idx << ')' if data.mode.active?
         offset(data.offset)
-        @io << ' '
+        @io << (data.shared? ? " shared " : " ")
         string(data.init)
       end
     end

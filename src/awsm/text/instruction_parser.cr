@@ -67,8 +67,8 @@ module Awsm::Text
 
     # Mnemonics of plain instructions, and `select`.
     private MNEMONICS = begin
-      names = {} of String => AST::Opcode | AST::FcOpcode | AST::GcOpcode | AST::SimdOpcode | AST::AtomicOpcode
-      {AST::Opcode, AST::FcOpcode, AST::GcOpcode, AST::SimdOpcode, AST::AtomicOpcode}.each do |type|
+      names = {} of String => AST::Opcode | AST::FcOpcode | AST::GcOpcode | AST::SimdOpcode | AST::AtomicOpcode | AST::AtomicObjectOpcode
+      {AST::Opcode, AST::FcOpcode, AST::GcOpcode, AST::SimdOpcode, AST::AtomicOpcode, AST::AtomicObjectOpcode}.each do |type|
         type.each { |opcode| type.from_name(opcode.to_name).try { |canonical| names[opcode.to_name] = canonical } }
       end
       names
@@ -258,12 +258,13 @@ module Awsm::Text
         return AST::GcRefCastInstruction.new(opcode, type.heap_type)
       end
       case opcode = MNEMONICS[token.text]?
-      in AST::Opcode       then core(opcode, token)
-      in AST::FcOpcode     then bulk(opcode)
-      in AST::GcOpcode     then gc(opcode)
-      in AST::SimdOpcode   then vector(opcode)
-      in AST::AtomicOpcode then atomic(opcode)
-      in Nil               then @tokens.fail("unknown operator #{token}", token)
+      in AST::Opcode             then core(opcode, token)
+      in AST::FcOpcode           then bulk(opcode)
+      in AST::GcOpcode           then gc(opcode)
+      in AST::SimdOpcode         then vector(opcode)
+      in AST::AtomicOpcode       then atomic(opcode)
+      in AST::AtomicObjectOpcode then atomic_object(opcode)
+      in Nil                     then @tokens.fail("unknown operator #{token}", token)
       end
     end
 
@@ -389,7 +390,31 @@ module Awsm::Text
 
     private def atomic(opcode : AST::AtomicOpcode) : AST::Instruction
       return AST::AtomicFenceInstruction.new if opcode.atomic_fence?
+      return AST::AtomicPauseInstruction.new if opcode.pause?
       AST::AtomicMemInstruction.new(opcode, memarg(opcode))
+    end
+
+    private def atomic_object(opcode : AST::AtomicObjectOpcode) : AST::Instruction
+      ordering = memory_ordering
+      case opcode.place
+      in .global? then AST::AtomicObjectInstruction.new(opcode, ordering, @names.global.index)
+      in .table?  then AST::AtomicObjectInstruction.new(opcode, ordering, @names.table.index? || 0_u32)
+      in .array?  then AST::AtomicObjectInstruction.new(opcode, ordering, @names.type.index)
+      in .struct?
+        type = @names.type.index
+        AST::AtomicObjectInstruction.new(opcode, ordering, type, @names.fields(type).index)
+      end
+    end
+
+    # The tests of the proposal write `acq_rel` where the proposal and other tools
+    # have `acqrel`. Both are accepted.
+    private def memory_ordering : AST::MemoryOrdering
+      token = @tokens.keyword_token
+      case token.text
+      when "seqcst"            then AST::MemoryOrdering::SeqCst
+      when "acqrel", "acq_rel" then AST::MemoryOrdering::AcqRel
+      else                          @tokens.fail("expected a memory ordering: seqcst or acqrel", token)
+      end
     end
 
     private def lane : UInt8
