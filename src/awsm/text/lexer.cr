@@ -60,6 +60,7 @@ module Awsm::Text
 
     # Raises `ParserError` if *source* is not UTF-8.
     def initialize(@source : String, @filename : String? = nil)
+      @work = Work.current?
       @bytes = @source.to_slice
       unless @source.valid_encoding?
         reader = Char::Reader.new(@source)
@@ -118,6 +119,7 @@ module Awsm::Text
     end
 
     private def scan(in_annotation = false) : Token
+      @work.try(&.spend(1))
       skip_space
       start = @position
       case char = peek
