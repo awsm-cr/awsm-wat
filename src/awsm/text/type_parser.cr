@@ -1,8 +1,8 @@
 require "./name_space"
 
 module Awsm::Text
-  # Parses types and type definitions.
   # :nodoc:
+  # Parses types and type definitions.
   class TypeParser
     private alias Type = Types::ValueType
 

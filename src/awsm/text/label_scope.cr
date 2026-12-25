@@ -1,8 +1,8 @@
 require "./token_stream"
 
 module Awsm::Text
-  # The labels of the blocks around the current instruction.
   # :nodoc:
+  # The labels of the blocks around the current instruction.
   class LabelScope
     @labels = [] of String?
     # Positions of each name in `@labels`, innermost last.

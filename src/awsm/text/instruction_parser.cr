@@ -2,11 +2,11 @@ require "./type_parser"
 require "./label_scope"
 
 module Awsm::Text
+  # :nodoc:
   # Parses instruction sequences.
   #
   # Nesting is tracked on an explicit stack rather than by recursion, so that
   # deeply nested input cannot exhaust the native stack.
-  # :nodoc:
   class InstructionParser
     # A construct whose end has not been reached.
     private class Frame

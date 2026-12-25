@@ -1,6 +1,6 @@
 module Awsm::Text
-  # Where a `(@custom …)` annotation puts its section relative to the others.
   # :nodoc:
+  # Where a `(@custom …)` annotation puts its section relative to the others.
   module CustomPlacement
     extend self
 

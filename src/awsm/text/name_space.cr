@@ -1,8 +1,8 @@
 require "./token_stream"
 
 module Awsm::Text
-  # Assigns indices to definitions of one kind and resolves references to them.
   # :nodoc:
+  # Assigns indices to definitions of one kind and resolves references to them.
   class NameSpace
     # Number of definitions so far.
     getter size = 0_u32
@@ -38,8 +38,8 @@ module Awsm::Text
     end
   end
 
-  # The identifiers in scope throughout a module.
   # :nodoc:
+  # The identifiers in scope throughout a module.
   class ModuleNames
     getter type : NameSpace
     getter func : NameSpace

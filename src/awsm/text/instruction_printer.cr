@@ -1,9 +1,9 @@
 module Awsm::Text
+  # :nodoc:
   # Writes instruction sequences, one instruction per line or all on one.
   #
   # Blocks are kept on an explicit stack rather than recursed into, so nesting
   # depth is not limited by the native stack.
-  # :nodoc:
   class InstructionPrinter
     # Blocks nested deeper than this are not indented further, which keeps the
     # output from growing quadratically with the depth.
