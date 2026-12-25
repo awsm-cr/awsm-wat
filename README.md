@@ -72,7 +72,7 @@ crystal spec
 crystal tool format --check
 
 # Print and parse every module of the official testsuite (needs wasm-tools)
-crystal build conformance/roundtrip.cr -o roundtrip && python3 conformance/run.py ./roundtrip
+crystal build conformance/roundtrip.cr -o roundtrip && crystal run conformance/run.cr -- ./roundtrip
 ```
 
 ## License

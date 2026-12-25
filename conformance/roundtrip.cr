@@ -1,11 +1,11 @@
-# Reads and writes text modules for run.py. Reads one request per line:
+# Reads and writes text modules for run.cr. Reads one request per line:
 #
 #   print IN OUT    write the text of the binary module IN to OUT, and read it back
 #   same TEXT IN    TEXT must be the same module as the binary module IN
 #   accept TEXT     TEXT must be well-formed
 #   reject TEXT     parsing TEXT must raise an Awsm::Error::Base
 #
-# Prints a line for each request that fails, and "done COUNT" at the end.
+# Prints a line for each request that fails, and `DONE` and the request after each.
 require "../src/awsm-wat"
 require "awsm-wasm"
 
@@ -39,10 +39,8 @@ rescue error
   "untyped #{error.class}: #{error.message}"
 end
 
-count = 0
 STDIN.each_line do |line|
   action, input, argument = (line.split('\t') + [""])[0, 3]
-  count += 1
   check(action, input, argument).try { |problem| puts "#{input}\t#{problem}" }
+  puts "DONE\t#{line}"
 end
-puts "done #{count}"
