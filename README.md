@@ -27,6 +27,7 @@ Add `awsm-wat` to your `shard.yml`:
 dependencies:
   awsm-wat:
     github: awsm-cr/awsm-wat
+    version: ~> 0.1.0
 ```
 
 Run `shards install`.
