@@ -1,12 +1,14 @@
 require "./custom_placement"
 require "./instruction_parser"
+require "./name_section"
 
 module Awsm::Text
   # Parses modules in the WebAssembly text format.
   #
-  # Names given to definitions are resolved to indices and then dropped, since
-  # the syntax tree has no place for them. Annotations other than `(@custom …)`
-  # are ignored.
+  # Identifiers are resolved to indices. They are in the result only as the custom
+  # section `name`, which debuggers read, and only if *names* asks for that. The section
+  # always has names from `(@name …)`. Of other annotations, `(@custom …)` becomes a
+  # custom section, `(@metadata.code.branch_hint …)` is checked, and the rest ignored.
   #
   # ```
   # mod = Awsm::Text::Parser.parse("(module (func (export \"f\")))")
@@ -23,16 +25,22 @@ module Awsm::Text
     # The first function, table, memory, global or tag that is not an import.
     @first_definition : String?
     @module : AST::Module
+    @module_name : String?
+    # The names of the parameters and locals of functions, and of their labels.
+    @local_names = {} of UInt32 => NameSpace
+    @label_ids = {} of UInt32 => Hash(UInt32, String)
+    @label_names = {} of UInt32 => Hash(UInt32, String)
     @functions : Types::ValueType = Types::ValueType.ref(Types::AbstractHeapType::Func, nullable: false)
 
     # Parses *source*, which holds one module. The `(module …)` around its
     # definitions is optional. Raises `ParserError` if it is malformed;
-    # *filename* is for error messages.
-    def self.parse(source : String, filename : String? = nil) : AST::Module
-      tokens = TokenStream.new(source, filename)
+    # *filename* is for error messages. With *names*, what has no `(@name …)` is
+    # called like its identifier in the section `name`.
+    def self.parse(source : String, filename : String? = nil, *, names : Bool = false) : AST::Module
+      tokens = TokenStream.new(source, filename, annotations: Lexer::CORE_ANNOTATIONS)
       wrapped = tokens.open?("module")
-      tokens.id? if wrapped
-      mod = new(tokens, filename).parse_fields
+      id = tokens.id? if wrapped
+      mod = new(tokens, filename, id, names).parse_fields
       tokens.close if wrapped
       tokens.unexpected unless tokens.peek.kind.end_of_file?
       mod
@@ -40,6 +48,11 @@ module Awsm::Text
 
     # Creates a parser for a module that is part of a larger text.
     def initialize(@tokens : TokenStream, filename : String? = nil)
+      initialize(@tokens, filename, nil, false)
+    end
+
+    # With *identifiers*, these get into the section `name`, *id* as that of the module.
+    protected def initialize(@tokens : TokenStream, filename : String?, @id : Token?, @identifiers : Bool)
       @module = AST::Module.new(filename)
       @names = ModuleNames.new(@tokens)
       @types = TypeParser.new(@tokens, @names, @module.types)
@@ -57,7 +70,27 @@ module Awsm::Text
       types.each { |field| parse(field) { type_definition(field) } }
       others.each { |field| parse(field) { definition(field) } }
       @tokens.position = finish
+      name_section
       @module
+    end
+
+    # Adds the custom section with names, unless there is nothing to put into it or the
+    # source has its own.
+    private def name_section : Nil
+      return if @module.custom_sections.any? { |section| section.name == "name" }
+      ids = @identifiers
+      name = @module_name || (@id.try(&.text) if ids)
+      section = NameSection.new
+      section.name(0, name) if name
+      section.names(1, @names.func.names(ids))
+      section.nested(2, @local_names.transform_values(&.names(ids)))
+      section.nested(3, ids ? @label_ids.merge(@label_names) { |_, known, given| known.merge(given) } : @label_names)
+      {@names.type, @names.table, @names.memory, @names.global, @names.elem, @names.data}.each_with_index(4) do |names, number|
+        section.names(number, names.names(ids))
+      end
+      section.nested(10, @names.fields.transform_values(&.names(ids)))
+      section.names(11, @names.tag.names(ids))
+      @module.custom_sections << AST::CustomSection.new("name", section.to_slice) unless section.empty?
     end
 
     private def parse(field : Field, &) : Nil
@@ -69,10 +102,16 @@ module Awsm::Text
     private def scan_fields : Array(Field)
       fields = [] of Field
       until @tokens.closing? || @tokens.peek.kind.end_of_file?
-        if @tokens.peek.kind.annotation?
+        if @tokens.annotation?("name")
+          @tokens.fail("multiple names of a module", @tokens.peek) if @module_name && fields.empty?
+          @tokens.fail("misplaced @name annotation", @tokens.peek) unless fields.empty?
+          @module_name = @tokens.annotated_name
+          next
+        elsif @tokens.annotation?("custom")
           fields << Field.new(@tokens.next, @tokens.position, 0_u32)
         else
-          @tokens.unexpected unless @tokens.next.kind.left_paren?
+          @tokens.unexpected unless @tokens.peek.kind.left_paren?
+          @tokens.next
           keyword = @tokens.keyword_token
           fields << Field.new(keyword, @tokens.position, declare(keyword))
         end
@@ -87,7 +126,7 @@ module Awsm::Text
       when "rec"
         first = @names.type.size
         while @tokens.open?("type")
-          @names.type.define(@tokens.id?)
+          @names.type.define(@tokens.binding)
           skip_field(keyword)
         end
         first
@@ -97,7 +136,7 @@ module Awsm::Text
         @tokens.unexpected unless @tokens.next.kind.left_paren?
         declare(@tokens.keyword_token).tap { skip_field(keyword) }
       when "type", "func", "table", "memory", "global", "tag", "elem", "data"
-        names(keyword.text).define(@tokens.id?)
+        names(keyword.text).define(@tokens.binding)
       when "export", "start"
         0_u32
       else
@@ -172,7 +211,7 @@ module Awsm::Text
     end
 
     private def import_descriptor(keyword : String) : AST::Import::Descriptor
-      @tokens.id?
+      @tokens.binding
       case keyword
       when "func"   then AST::Import::FunctionImport.new(signature)
       when "table"  then AST::Import::TableImport.new(@types.table_type)
@@ -199,7 +238,7 @@ module Awsm::Text
     # Reads the name and exports at the start of a definition, and the rest of
     # it if it is an import. Returns whether it is one.
     private def import_or_exports?(field : Field, kind : Types::ExternalKind) : Bool
-      @tokens.id?
+      @tokens.binding
       while @tokens.open?("export")
         @module.exports << AST::Export.new(@tokens.name, kind, field.index)
         @tokens.close
@@ -219,20 +258,24 @@ module Awsm::Text
       type, params = @types.type_use(names_allowed: true)
       names = local_names(params)
       locals = @types.locals
-      locals.each do |id, _|
+      locals.each do |binding, _|
+        id = binding.id
         # Parameters of a type that is only added by a later signature are not
         # known yet, and neither are the indices of the locals after them.
         @tokens.fail("unknown type #{type}", id) if id && @module.types[type]?.nil?
-        names.define(id)
+        names.define(binding)
       end
-      @instructions.with_locals(names) do
+      @local_names[field.index] = names
+      @instructions.with_locals(names) do |labels|
         @module.functions << AST::Function.new(type, locals.map(&.last), @instructions.expression)
+        @label_ids[field.index] = labels.ids.dup unless labels.ids.empty?
+        @label_names[field.index] = labels.names.dup unless labels.names.empty?
       end
     end
 
     private def local_names(params : TypeParser::Locals) : NameSpace
       names = NameSpace.new(@tokens, "local")
-      params.each { |id, _| names.define(id) }
+      params.each { |binding, _| names.define(binding) }
       names
     end
 
@@ -297,7 +340,7 @@ module Awsm::Text
     end
 
     private def element : Nil
-      @tokens.id?
+      @tokens.binding
       if @tokens.keyword?("declare")
         @module.elements << AST::Element.declarative(*element_list)
       elsif @tokens.peek.kind.left_paren? && !@tokens.opening?("ref") && !@tokens.opening?("shared")
@@ -354,7 +397,7 @@ module Awsm::Text
     end
 
     private def data : Nil
-      @tokens.id?
+      @tokens.binding
       @module.data << if @tokens.peek.kind.left_paren?
         memory, offset, shared = use("memory", @names.memory), wrapped_expression("offset"), @types.shared
         AST::Data.active(memory, offset, @tokens.strings, shared)

@@ -7,9 +7,24 @@ module Awsm::Text
     # Number of definitions so far.
     getter size = 0_u32
     @indices = {} of String => UInt32
+    @names = {} of UInt32 => String
 
     # *kind* is used in error messages.
     def initialize(@tokens : TokenStream, @kind : String)
+    end
+
+    # Adds a definition and returns its index.
+    def define(binding : TokenStream::Binding) : UInt32
+      binding.name.try { |name| @names[@size] = name }
+      define(binding.id)
+    end
+
+    # Names of definitions by index: those from `(@name …)`, and with *ids* also the
+    # identifiers of others.
+    def names(ids : Bool) : Hash(UInt32, String)
+      names = {} of UInt32 => String
+      @indices.each { |id, index| names[index] = id } if ids
+      names.merge!(@names)
     end
 
     # Adds a definition, named *id* if given, and returns its index.
@@ -51,7 +66,7 @@ module Awsm::Text
     getter data : NameSpace
 
     # Field names of the struct types that have any.
-    @fields = {} of UInt32 => NameSpace
+    getter fields = {} of UInt32 => NameSpace
 
     # Types are looked up in *type* if the text around the module defines them.
     def initialize(@tokens : TokenStream, type : NameSpace? = nil)

@@ -33,7 +33,7 @@ module Awsm::Text
       getter target : AST::Expression
       # Where instructions inside the construct go.
       property body : AST::Expression
-      getter label : Token?
+      getter label : TokenStream::Binding = TokenStream::Binding.new
       getter then_body = AST::Expression.new
       getter else_body = AST::Expression.new
 
@@ -82,9 +82,11 @@ module Awsm::Text
       @labels = LabelScope.new(@tokens)
     end
 
-    # Makes *locals* the names that `local.get` and the like refer to.
-    def with_locals(@locals : NameSpace, &) : Nil
-      yield
+    # Makes *locals* the names that `local.get` and the like refer to. Yields the
+    # labels of the function, whose names stay until the next one.
+    def with_locals(@locals : NameSpace, & : LabelScope ->) : Nil
+      @labels.restart
+      yield @labels
     ensure
       @locals = NameSpace.new(@tokens, "local")
     end
@@ -115,6 +117,9 @@ module Awsm::Text
         when .atom?        then flat(body)
         when .left_paren?  then open(body)
         when .right_paren? then @frames.empty? ? break : close
+        when .annotation?
+          branch_hint
+          next
         else
           @tokens.unexpected unless @frames.empty? && token.kind.end_of_file?
           break
@@ -124,6 +129,19 @@ module Awsm::Text
     ensure
       @frames.clear
       @labels.clear
+    end
+
+    # Checks a `(@metadata.code.branch_hint …)`, which belongs to the branch after it.
+    # Nothing is done with it, since there is no place for it in the syntax tree.
+    private def branch_hint : Nil
+      token = @tokens.next
+      @tokens.unexpected(token) unless token.text == "metadata.code.branch_hint"
+      value = @tokens.strings
+      @tokens.fail("a branch hint must be \"\\00\" or \"\\01\"", token) unless value.size == 1 && value[0] <= 1
+      @tokens.close
+      @tokens.fail("duplicate annotation #{token}", token) if @tokens.annotation?(token.text)
+      return if {"br_if", "if"}.any? { |branch| @tokens.opening?(branch) || @tokens.peek.atom?(branch) }
+      @tokens.fail("invalid target of #{token}, which is not a branch", token)
     end
 
     # Reads an instruction or part of one that is not in parentheses.
@@ -222,7 +240,7 @@ module Awsm::Text
     # visible to the clauses.
     private def block(kind : Frame::Kind, target : AST::Expression, keyword : Token) : Frame
       opcode = AST::Opcode.from_name(keyword.text).not_nil!
-      label = @tokens.id?
+      label = @tokens.binding
       type = @types.block_type
       catches = catch_clauses if opcode.try_table?
       Frame.new(kind, target, opcode, label, type, catches)
@@ -241,7 +259,7 @@ module Awsm::Text
     # Reads the label that may be repeated after `else` and `end`.
     private def check_label(frame : Frame) : Nil
       return unless id = @tokens.id?
-      @tokens.fail("mismatching label #{id}", id) unless frame.label.try(&.text) == id.text
+      @tokens.fail("mismatching label #{id}", id) unless frame.label.id.try(&.text) == id.text
     end
 
     # Reads the immediates of the instruction named by *token*.

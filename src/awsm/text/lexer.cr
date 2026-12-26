@@ -43,14 +43,14 @@ module Awsm::Text
   end
 
   # Splits WebAssembly text into tokens, dropping white space, comments and
-  # annotations other than `(@custom`.
+  # annotations that nobody asked for.
   #
   # ```
   # Awsm::Text::Lexer.new("(func $f)").tokenize.map(&.to_s) # => ["(", "func", "$f", ")", "end of file"]
   # ```
   class Lexer
-    # Annotations that are not ignored.
-    private ANNOTATIONS = {"custom"}
+    # All annotations that have a meaning in core modules.
+    CORE_ANNOTATIONS = {"custom", "name", "metadata.code.branch_hint"}
 
     @bytes : Bytes
     @position = 0
@@ -58,8 +58,12 @@ module Awsm::Text
     # Offsets at which lines start, found when first needed.
     @lines : Array(Int32)?
 
+    @annotations : Array(String)
+
+    # Returns tokens for the *annotations* with these names, and ignores others.
     # Raises `ParserError` if *source* is not UTF-8.
-    def initialize(@source : String, @filename : String? = nil)
+    def initialize(@source : String, @filename : String? = nil, *, annotations : Enumerable(String) = {"custom"})
+      @annotations = annotations.to_a
       @work = Work.current?
       @bytes = @source.to_slice
       unless @source.valid_encoding?
@@ -101,7 +105,7 @@ module Awsm::Text
     def next_token : Token
       loop do
         token = scan
-        return token unless token.kind.annotation? && !ANNOTATIONS.includes?(token.text)
+        return token unless token.kind.annotation? && !@annotations.includes?(token.text)
         skip_annotation(token.offset)
       end
     end

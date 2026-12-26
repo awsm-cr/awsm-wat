@@ -11,6 +11,10 @@ module Awsm::Text
   # tokens.close
   # ```
   class TokenStream
+    # What a definition is called: by the identifier that refers to it, and by the
+    # name that `(@name …)` gives it.
+    record Binding, id : Token? = nil, name : String? = nil
+
     # Index of the current token. Can be set to go back to it.
     property position = 0
 
@@ -18,8 +22,10 @@ module Awsm::Text
     @tokens : Array(Token)
 
     # Tokenizes *source*. Raises `ParserError` if it contains an illegal token.
-    def initialize(source : String, filename : String? = nil)
-      @lexer = Lexer.new(source, filename)
+    # *annotations* are the names of those that get tokens. For core modules these
+    # should be `Lexer::CORE_ANNOTATIONS`.
+    def initialize(source : String, filename : String? = nil, *, annotations : Enumerable(String) = {"custom"})
+      @lexer = Lexer.new(source, filename, annotations: annotations)
       @tokens = @lexer.tokenize
     end
 
@@ -96,6 +102,24 @@ module Awsm::Text
     # Reads an identifier if there is one.
     def id? : Token?
       self.next if peek.kind.id?
+    end
+
+    # Reads what a definition is called, if anything.
+    def binding : Binding
+      id = id?
+      return Binding.new(id) unless annotation?("name")
+      Binding.new(id, annotated_name)
+    end
+
+    # Whether the annotation *name* follows.
+    def annotation?(name : String) : Bool
+      peek.kind.annotation? && peek.text == name
+    end
+
+    # Reads the `(@name …)` that follows.
+    def annotated_name : String
+      self.next
+      name.tap { close }
     end
 
     # Reads a string of arbitrary bytes.

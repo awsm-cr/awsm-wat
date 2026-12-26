@@ -14,7 +14,7 @@ module Awsm::Text
     end
 
     # Names and types of the parameters or locals of a function.
-    alias Locals = Array({Token?, Types::ValueType})
+    alias Locals = Array({TokenStream::Binding, Types::ValueType})
 
     def initialize(@tokens : TokenStream, @names : ModuleNames, @types : Types::TypeSection)
     end
@@ -167,11 +167,11 @@ module Awsm::Text
     private def declarations(keyword : String, names_allowed : Bool) : Locals
       result = Locals.new
       while @tokens.open?(keyword)
-        if names_allowed && (id = @tokens.id?)
-          result << {id, value_type}
+        if names_allowed && (@tokens.peek.kind.id? || @tokens.annotation?("name"))
+          result << {@tokens.binding, value_type}
         else
           until @tokens.closing?
-            result << {nil, value_type}
+            result << {TokenStream::Binding.new, value_type}
           end
         end
         @tokens.close
@@ -203,7 +203,7 @@ module Awsm::Text
         {@types.intern(signature), params}
       elsif start == @tokens.peek
         type = @types[explicit]?.try(&.func_type?)
-        {explicit, type ? type.params.map { |param| {nil.as(Token?), param} } : params}
+        {explicit, type ? type.params.map { |param| {TokenStream::Binding.new, param} } : params}
       else
         @tokens.fail("unknown type #{explicit}", start) unless type = @types[explicit]?
         @tokens.fail("inline function type does not match type #{explicit}", start) unless type.func_type? == signature
@@ -231,7 +231,7 @@ module Awsm::Text
 
     # Reads the contents of a `(type …)` definition, which has *index*.
     def definition(index : UInt32) : Types::SubType
-      @tokens.id?
+      @tokens.binding
       unless @tokens.open?("sub")
         type, shared = shared_type(index)
         return Types::SubType.new(type, shared: shared)
@@ -271,14 +271,14 @@ module Awsm::Text
 
     private def check_names(params : Locals) : Nil
       names = NameSpace.new(@tokens, "local")
-      params.each { |id, _| names.define(id) }
+      params.each { |binding, _| names.define(binding) }
     end
 
     private def fields(names : NameSpace) : Array(Types::FieldType)
       fields = [] of Types::FieldType
       while @tokens.open?("field")
-        if id = @tokens.id?
-          names.define(id)
+        if @tokens.peek.kind.id? || @tokens.annotation?("name")
+          names.define(@tokens.binding)
           fields << field_type
         else
           until @tokens.closing?
